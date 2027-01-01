@@ -13,15 +13,15 @@
 #         to populate the 'meaning' field of the word.
 #
 # RIGHT - Words from API:
-#         ask the meaning of a word to DeepSeek, Mistral Large and
-#         Mistral 5 Flash, in parallel threads. Every
+#         ask the meaning of a word to DeepSeek, Mistral Large,
+#         Mistral 5 Flash and Kimi (Moonshot), in parallel threads. Every
 #         model has an 'active' checkbutton, so it is possible to
 #         decide time by time which models are asked. The answers
-#         are shown in three windows of the GUI and are also
+#         are shown in four windows of the GUI and are also
 #         printed on the console.
 #
-# The API keys are read from the text files Deepseek.txt and
-# Mistral.txt, in the same folder of this program
+# The API keys are read from the text files Deepseek.txt, Mistral.txt
+# and Kimi.txt, in the same folder of this program
 # (one file for each key, one single line).
 # The database is appChina.db: first the folder of this program
 # is checked, then the historical position c:/appChinese.
@@ -83,6 +83,15 @@ DB_CANDIDATES = [
 
 DEEPSEEK_KEY_FILE = "Deepseek.txt"
 MISTRAL_KEY_FILE = "Mistral.txt"
+KIMI_KEY_FILE = "Kimi.txt"
+
+# Kimi (Moonshot) model. The Moonshot API is compatible with the
+# OpenAI SDK, so the same library used for DeepSeek is used, with
+# a different base_url. If the key comes from the Chinese platform
+# (platform.moonshot.cn), set KIMI_BASE_URL to
+# "https://api.moonshot.cn/v1" instead.
+KIMI_MODEL = "kimi-latest"
+KIMI_BASE_URL = "https://api.moonshot.ai/v1"
 
 # Mistral models: both use the same key file Mistral.txt.
 # - MISTRAL_MODEL: Mistral Large (mistral-large-latest)
@@ -627,6 +636,54 @@ def mistral5_answer(word):
             interesting)
 
 
+def kimi_answer(word):
+    """
+    Ask Kimi (Moonshot):
+    1) the meanings of the word (pinyin + translations)
+    2) if there is something interesting about the word
+
+    The Moonshot API is compatible with the OpenAI SDK: the same
+    library used for DeepSeek is used, with the base_url of
+    Moonshot and the key read from Kimi.txt.
+    """
+
+    if not openai_sdk_ok:
+        raise ImportError("The package 'openai' is not installed.\n"
+                          'Install it with:  python -m pip install openai')
+
+    client = OpenAI(api_key=read_api_key(KIMI_KEY_FILE),
+                    base_url=KIMI_BASE_URL,
+                    timeout=API_TIMEOUT)
+
+    # 1) meanings of the word
+    response = client.chat.completions.create(
+        model=KIMI_MODEL,
+        messages=[
+            {"role": "system", "content": MEANINGS_REQUEST},
+            {"role": "user", "content": "The word is " + word},
+        ],
+        stream=False
+    )
+    meanings = response.choices[0].message.content
+
+    # 2) interesting things about the word
+    response = client.chat.completions.create(
+        model=KIMI_MODEL,
+        messages=[
+            {"role": "system", "content": INTERESTING_REQUEST},
+            {"role": "user", "content": "The word is " + word},
+        ],
+        stream=False
+    )
+    interesting = response.choices[0].message.content
+
+    return (meanings + "\n\n" +
+            "--------------------------------------------------\n" +
+            "Interesting things about the word\n" +
+            "--------------------------------------------------\n" +
+            interesting)
+
+
 ############################################################
 # threads
 #
@@ -698,6 +755,8 @@ def meanings_of_the_word():
         jobs.append((textMistral, mistral_answer, "Mistral Large"))
     if mistral5_active.get():
         jobs.append((textMistral5, mistral5_answer, "Mistral 5 Flash"))
+    if kimi_active.get():
+        jobs.append((textKimi, kimi_answer, "Kimi (Moonshot)"))
 
     if not jobs:
         messagebox.showwarning("No model activated",
@@ -740,7 +799,7 @@ def poll_queue():
 
 root = tk.Tk()
 root.title('Gestione del dizionario e delle parole')
-root.geometry('2850x1600+30+30')
+root.geometry('3500x1600+30+30')
 
 ########################
 # define tkinter style
@@ -920,12 +979,13 @@ status_var = tk.StringVar(value="Insert a Chinese word and press the button.")
 status_label = tk.Label(master=frameGenTop, textvariable=status_var, fg='blue')
 status_label.grid(column=0, columnspan=2, row=2, sticky=tk.W, padx=5, pady=5)
 
-# frame with the two answer windows
+# frame with the answer windows
 frameAnswers = ttk.Frame(master=frameGenerate)
 frameAnswers.grid(column=0, row=2, sticky=tk.NSEW, padx=5, pady=5)
 frameAnswers.columnconfigure(0, weight=1)
 frameAnswers.columnconfigure(1, weight=1)
 frameAnswers.columnconfigure(2, weight=1)
+frameAnswers.columnconfigure(3, weight=1)
 frameAnswers.rowconfigure(0, weight=1)
 
 frameDeepSeek = ttk.LabelFrame(master=frameAnswers, text="DeepSeek")
@@ -937,11 +997,15 @@ frameMistral.grid(column=1, row=0, sticky=tk.NSEW, padx=5, pady=5)
 frameMistral5 = ttk.LabelFrame(master=frameAnswers, text="Mistral 5 Flash")
 frameMistral5.grid(column=2, row=0, sticky=tk.NSEW, padx=5, pady=5)
 
+frameKimi = ttk.LabelFrame(master=frameAnswers, text="Kimi (Moonshot)")
+frameKimi.grid(column=3, row=0, sticky=tk.NSEW, padx=5, pady=5)
+
 # active flag of every model: the 'active' checkbutton of every
 # model decides, time by time, which models are asked
 deepseek_active = tk.BooleanVar(value=True)
 mistral_active = tk.BooleanVar(value=True)
 mistral5_active = tk.BooleanVar(value=True)
+kimi_active = tk.BooleanVar(value=True)
 
 
 def make_answer_window(master):
@@ -993,6 +1057,11 @@ check_mistral5 = ttk.Checkbutton(master=frameMistral5, text='active', variable=m
                                  command=lambda: checkbutton_toggled(mistral5_active, textMistral5))
 check_mistral5.pack(fill=tk.X, padx=5, pady=(5, 2))
 textMistral5 = make_answer_window(frameMistral5)
+
+check_kimi = ttk.Checkbutton(master=frameKimi, text='active', variable=kimi_active,
+                             command=lambda: checkbutton_toggled(kimi_active, textKimi))
+check_kimi.pack(fill=tk.X, padx=5, pady=(5, 2))
+textKimi = make_answer_window(frameKimi)
 
 
 ########################
