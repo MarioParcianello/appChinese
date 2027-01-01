@@ -90,7 +90,7 @@ KIMI_KEY_FILE = "Kimi.txt"
 # a different base_url. If the key comes from the Chinese platform
 # (platform.moonshot.cn), set KIMI_BASE_URL to
 # "https://api.moonshot.cn/v1" instead.
-KIMI_MODEL = "kimi-latest"
+KIMI_MODEL = "kimi-k3.2-flash"
 KIMI_BASE_URL = "https://api.moonshot.ai/v1"
 
 # Mistral models: both use the same key file Mistral.txt.
